@@ -1,38 +1,38 @@
 # computationExp — GPU Physics Showcase & Compute Scaling Suite
 
-A self-contained PyTorch GPU scientific-computing showcase (zero SciPy / zero Matplotlib) with strict analytical ground-truth verification and direct grid/resolution scaling from seconds to **10 GB+ VRAM / 10+ minutes**.
+A self-contained PyTorch GPU scientific-computing showcase (zero SciPy / zero Matplotlib) controlled directly by **physical grid spacing (`--dx`)** or **render resolution (`--res`)**, with strict analytical verification and smooth scaling from seconds to **~10 GB VRAM / 10+ minutes**.
 
-## Showcases
+## Real Benchmarks on RTX 5070 Ti (16 GB)
 
-| Script | Physics | Compute Profile | Verification Ground Truth |
-| --- | --- | --- | --- |
-| `run_case.py --case airy` | 3D Pinhole Diffraction (Yee-FDTD) | Memory-bandwidth bound | Non-paraxial Fraunhofer Airy disk |
-| `run_case.py --case fresnel` | 3D Fresnel Zone Plate RGB Focusing | Memory-bandwidth + multi-λ | Rayleigh-Sommerfeld axial focus |
-| `run_case.py --case mie` | 3D Dielectric Microsphere & Nanojet | Memory-bandwidth + multi-GPU sweep | Exact Bohren-Huffman Mie $Q_{\text{sca}}(x,n)$ |
-| `sim_metalens.py` | 3D $\text{TiO}_2$ Nanopillar Metalens (Unit-cell lib + Full-wave FDTD) | Memory-bandwidth + fine geometry | Design focal length & diffraction-limit FWHM |
-| `sim_fluid.py` | 3D D3Q19 Lattice-Boltzmann Kármán Vortex Street | Heavy VRAM (`152 B/cell`) | Roshko Strouhal number $St(Re)$ |
-| `sim_blackhole.py` | General Relativistic Schwarzschild Black Hole (RK4 Geodesics) | Pure FLOPS + linear multi-GPU | Exact GR shadow radius $b_c = \frac{3\sqrt{3}}{2}r_s$ |
+| Showcase | Command | Computed Grid / Rays | Time | Throughput | Peak VRAM | Verification |
+| --- | --- | --- | --- | --- | --- | --- |
+| **3D Metalens** | `sim_metalens.py --dx 0.05` | `224×224×198` (1430 steps) | `8.87 s` | `1601 Mcells/s` | `0.75 GB` | FWHM `0.80λ` vs `0.77λ`, peak `29.0×` |
+| **3D Metalens** | `sim_metalens.py --dx 0.03` | `360×360×317` (2312 steps) | `60.40 s` | `1573 Mcells/s` | `3.07 GB` | FWHM `0.81λ` vs `0.77λ`, peak `49.8×` |
+| **3D Fluid LBM** | `sim_fluid.py --dx 0.05` | `240×120×48` (7000 steps) | `45.65 s` | `212 MLUPS` | `0.32 GB` | Kármán vortex street ($Re=150$) |
+| **3D Fluid LBM** | `sim_fluid.py --dx 0.025 --steps 1000` | `480×240×96` (1000 steps) | `62.44 s` | `177 MLUPS` | `2.57 GB` | Heavy VRAM scaling check |
+| **GR Black Hole** | `sim_blackhole.py --res 1920x1080 --spp 4` | `8.3 M` RK4 geodesics | `3.79 s` | `2.19 Mrays/s` | `0.14 GB` | Shadow $R$ err `2.90%` vs $b_c=\frac{3\sqrt{3}}{2}r_s$ |
+| **GR Black Hole** | `sim_blackhole.py --res 3840x2160 --spp 8` | `66.4 M` RK4 geodesics | `25.39 s` | `2.61 Mrays/s` | `0.28 GB` | True 4K UHD, shadow $R$ err `2.90%` |
 
-## Quick Commands
+## Calibrated ~10 GB VRAM / ~10-Minute Heavy Commands
 
 ```bash
-cd /home/kuai/work/git/computationExp
 PY=/home/kuai/venv/llm/bin/python
 
-# 1. Optical Yee-FDTD (Airy / Fresnel RGB / Mie)
+# 1. 3D Metalens (~9.8 GB VRAM, ~5 min single-λ; run 2-3x or smaller dx for 10+ min)
+$PY sim_metalens.py --dx 0.02
+
+# 2. 3D Fluid LBM (~8.5 GB VRAM, ~12 min for 3600 steps)
+$PY sim_fluid.py --dx 0.017 --steps 3600
+
+# 3. GR Black Hole (pure FLOPS: ~10 min at 4K x 192 SPP, or 180-frame 1080p flyby GIF)
+$PY sim_blackhole.py --res 3840x2160 --spp 192
+$PY sim_blackhole.py --res 1920x1080 --orbit-frames 180
+```
+
+## Optical Yee-FDTD Classic Suite (Airy / Fresnel RGB / Mie)
+
+```bash
 $PY run_case.py --case all --ppw 12 --gif
 $PY run_case.py --case mie --grid 180x180x228 --steps 2200 --radius-lam 2.5
-
-# 2. 3D Metalens (quick vs ~10GB VRAM heavy)
-$PY sim_metalens.py --grid 160 --gif
-$PY sim_metalens.py --grid 450x450x500
-
-# 3. 3D Fluid LBM Karman Vortex Street (quick vs ~10GB VRAM heavy)
-$PY sim_fluid.py --grid 160x80x32 --steps 4500 --gif
-$PY sim_fluid.py --grid 640x320x320 --steps 8000
-
-# 4. General Relativistic Black Hole Ray Tracing (quick vs 4K heavy / orbit GIF)
-$PY sim_blackhole.py --res 960x540 --spp 2
-$PY sim_blackhole.py --res 3840x2160 --spp 32
-$PY sim_blackhole.py --res 640x360 --orbit-frames 36
+$PY run_case.py --case mie-sweep --ppw 14 --sweep-points 8
 ```

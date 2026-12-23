@@ -109,13 +109,13 @@ def build_unit_cell_library(
 
 
 def run_metalens(
-    grid: Tuple[int, int, int] = (180, 180, 180),
+    dx: float = 0.0625,
+    grid: Optional[Tuple[int, int, int]] = None,
     steps: Optional[int] = None,
     device: str = "cuda:0",
     capture_frames: int = 0,
 ) -> Dict[str, Any]:
-    """Run full-wave 3D Metalens simulation at the requested 3D grid size."""
-    nx, ny, nz = grid
+    """Run full-wave 3D Metalens simulation parameterized by physical grid spacing dx (in wavelengths)."""
     n_pml = 10
     sc = 0.5
 
@@ -130,7 +130,17 @@ def run_metalens(
 
     span_xy_lam = lens_diam_lam + 2.2
     span_z_lam = focal_lam + height_lam + sub_thick_lam + 3.0
-    ppw = max(8.0, min((min(nx, ny) - 2 * n_pml) / span_xy_lam, (nz - 2 * n_pml) / span_z_lam))
+
+    if grid is not None:
+        nx, ny, nz = grid
+        ppw = max(8.0, min((min(nx, ny) - 2 * n_pml) / span_xy_lam, (nz - 2 * n_pml) / span_z_lam))
+        dx_actual = 1.0 / ppw
+    else:
+        dx_actual = float(dx)
+        ppw = 1.0 / dx_actual
+        nx = int(round(span_xy_lam * ppw)) + 2 * n_pml
+        ny = nx
+        nz = int(round(span_z_lam * ppw)) + 2 * n_pml
 
     # Step 1: fast periodic unit-cell FDTD library on the same ppw
     t_lib0 = time.perf_counter()
@@ -275,6 +285,7 @@ def run_metalens(
     return {
         "case": "metalens",
         "device": str(sim.device),
+        "dx_lam": dx_actual,
         "grid": [nx, ny, nz],
         "cells": cells,
         "ppw": ppw,

@@ -57,21 +57,36 @@ def _equilibrium(
 
 
 def run_fluid_lbm(
-    grid: Tuple[int, int, int] = (160, 80, 32),
-    steps: int = 3000,
+    dx: float = 0.075,
+    grid: Optional[Tuple[int, int, int]] = None,
+    steps: Optional[int] = None,
     reynolds: float = 150.0,
     u0: float = 0.08,
     device: str = "cuda:0",
     capture_frames: int = 0,
 ) -> Dict[str, Any]:
     dev = torch.device(device if (device.startswith("cuda") and torch.cuda.is_available()) else "cpu")
-    nx, ny, nz = grid
 
-    # Cylinder geometry (slight 1-cell y-offset breaks symmetry cleanly to trigger Karman shedding)
+    # Fixed physical wind-tunnel dimensions in units of cylinder diameter D:
+    # Lx = 12 D, Ly = 6 D, Lz = 2.4 D
+    if grid is not None:
+        nx, ny, nz = grid
+        cyl_d = max(8.0, ny / 6.0)
+        dx_actual = 1.0 / cyl_d
+    else:
+        dx_actual = float(dx)
+        cyl_d = max(8.0, 1.0 / dx_actual)
+        nx = int(round(12.0 * cyl_d))
+        ny = int(round(6.0 * cyl_d))
+        nz = max(16, int(round(2.4 * cyl_d)))
+
     cyl_x = nx // 4
     cyl_y = ny // 2 + 1
-    cyl_r = max(4.0, ny / 12.0)
-    cyl_d = 2.0 * cyl_r
+    cyl_r = 0.5 * cyl_d
+
+    # Auto steps: ~28 convective times (D / u0) -> ~5 full Karman shedding cycles regardless of dx
+    if steps is None:
+        steps = int(round(28.0 * cyl_d / u0))
 
     # Kinematic viscosity nu = u0 * D / Re; relaxation time tau = 3*nu + 0.5
     nu = u0 * cyl_d / reynolds
@@ -189,6 +204,7 @@ def run_fluid_lbm(
     return {
         "case": "fluid_lbm",
         "device": str(dev),
+        "dx_D": dx_actual,
         "grid": [nx, ny, nz],
         "cells": cells,
         "steps": steps,
@@ -247,25 +263,26 @@ def save_fluid_figure(res: Dict[str, Any], out_path: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="3D GPU Lattice-Boltzmann (D3Q19) vortex street showcase")
-    ap.add_argument("--grid", type=str, default="160x80x32", help="3D grid NxNxN (e.g. 160x80x32 or 640x320x320 for 10GB)")
-    ap.add_argument("--steps", type=int, default=4500)
+    ap.add_argument("--dx", type=float, default=0.075, help="Physical grid spacing in units of cylinder diameter D (e.g. 0.075, 0.04, 0.02)")
+    ap.add_argument("--grid", type=str, default=None, help="Optional explicit 3D grid NxNxN (overrides --dx)")
+    ap.add_argument("--steps", type=int, default=None, help="Explicit time steps (default: auto 28 convective times)")
     ap.add_argument("--re", type=float, default=150.0, help="Reynolds number")
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--gif", action="store_true")
     ap.add_argument("--out", default="runs")
     args = ap.parse_args()
 
-    grid = _parse_grid(args.grid)
+    grid = _parse_grid(args.grid) if args.grid else None
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    res = run_fluid_lbm(grid=grid, steps=args.steps, reynolds=args.re, device=args.device, capture_frames=40 if args.gif else 0)
-    tag = "x".join(map(str, res["grid"]))
+    res = run_fluid_lbm(dx=args.dx, grid=grid, steps=args.steps, reynolds=args.re, device=args.device, capture_frames=40 if args.gif else 0)
+    tag = f"dx{res['dx_D']:.4g}_{'x'.join(map(str, res['grid']))}"
     fig_path = out_dir / f"fluid_{tag}.png"
     save_fluid_figure(res, fig_path)
     m = res["metrics"]
     print(
-        f"[fluid_lbm] grid={res['grid']} steps={res['steps']} | {res['elapsed_s']:.2f}s "
+        f"[fluid_lbm] dx={res['dx_D']:.4f} D -> grid={res['grid']} steps={res['steps']} | {res['elapsed_s']:.2f}s "
         f"({res['throughput_mlups']:.0f} MLUPS, VRAM={res['vram_gb']:.2f}GB) | "
         f"St={m['strouhal_lbm']:.4f} vs theory={m['strouhal_theory']:.4f} (err={m['strouhal_rel_err']*100:.2f}%) -> {fig_path}"
     )
