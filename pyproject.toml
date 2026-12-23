@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "optfdtd"
+version = "0.1.0"
+description = "GPU-accelerated 3D Yee-grid Maxwell FDTD showcase & scaling benchmark (Airy, Fresnel Zone Plate, Mie Scattering)"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "torch",
+    "pillow",
+]
+
+[tool.setuptools.packages.find]
+include = ["optfdtd*"]
