@@ -49,12 +49,15 @@ def _disk_color_and_alpha(
     r_inner: float,
     r_outer: float,
     rs: float,
+    time_phase: float = 0.0,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """Compute relativistic Doppler-beamed accretion disk RGB + opacity."""
     x = hit_pos[..., 0]
     z = hit_pos[..., 2]
     r = torch.sqrt(x * x + z * z).clamp(min=1e-6)
-    phi = torch.atan2(z, x)
+    # Keplerian differential rotation omega(r) ~ r^(-3/2) makes inner plasma swirl faster
+    omega = (r_inner / r) ** 1.5
+    phi = torch.atan2(z, x) - time_phase * omega
 
     # Radial temperature profile (peaks near ISCO, tapers smoothly at edges)
     t_norm = ((r - r_inner) / (r_outer - r_inner)).clamp(0.0, 1.0)
@@ -124,6 +127,7 @@ def render_blackhole_frame(
     cam_elev_deg: float = 11.0,
     cam_azim_deg: float = 0.0,
     fov_deg: float = 42.0,
+    time_phase: float = 0.0,
     device: str = "cuda:0",
     chunk_pixels: int = 262144,
 ) -> Dict[str, Any]:
@@ -233,7 +237,7 @@ def render_blackhole_frame(
                     if torch.any(in_disk):
                         d_idx = idx[in_disk]
                         d_rgb, d_alpha = _disk_color_and_alpha(
-                            hit_p[in_disk], new_vel[d_idx], r_inner, r_outer, rs
+                            hit_p[in_disk], new_vel[d_idx], r_inner, r_outer, rs, time_phase=time_phase
                         )
                         color[d_idx] += trans[d_idx] * d_rgb
                         trans[d_idx] *= (1.0 - d_alpha[:, None])
@@ -349,10 +353,11 @@ def main() -> None:
         t_gif = time.perf_counter()
         for f_idx in range(args.orbit_frames):
             az = 360.0 * f_idx / args.orbit_frames
-            el = 10.0 + 7.0 * math.sin(2.0 * math.pi * f_idx / args.orbit_frames)
+            el = 10.0 + 12.0 * math.sin(2.0 * math.pi * f_idx / args.orbit_frames)
+            t_ph = 2.0 * math.pi * f_idx / args.orbit_frames
             fr = render_blackhole_frame(
                 width=w, height=h, spp=1, rk_steps=args.rk_steps,
-                cam_elev_deg=el, cam_azim_deg=az, device=args.device,
+                cam_elev_deg=el, cam_azim_deg=az, time_phase=t_ph, device=args.device,
             )
             frames.append(Image.fromarray(fr["image"], mode="RGB"))
         gif_path = out_dir / f"blackhole_{w}x{h}_orbit.gif"
